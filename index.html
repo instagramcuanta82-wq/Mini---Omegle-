@@ -1,0 +1,145 @@
+<!doctype html> <html lang="es"> <head> <meta 
+  charset="utf-8" /> <meta name="viewport" 
+  content="width=device-width,initial-scale=1" /> 
+  <title>Mini Omegle — Video + Chat</title> <style>
+    body { background: #111; color: #eee; 
+      font-family: Arial, sans-serif; margin: 0; 
+      padding: 0;
+    }
+    .container { padding: 15px; max-width: 900px; 
+      margin: auto;
+    }
+    header h1 { text-align: center; margin-bottom: 
+      5px;
+    }
+    .status { text-align: center; margin-bottom: 
+      15px; color: #4af; font-weight: bold;
+    }
+    .video-row { display: flex; gap: 10px; 
+      flex-wrap: wrap; justify-content: center;
+    }
+    .video-card { background: #222; padding: 10px; 
+      border-radius: 10px; width: 45%; min-width: 
+      250px; text-align: center;
+    }
+    video { width: 100%; background: #000; 
+      border-radius: 10px;
+    }
+    .controls { margin: 15px 0; text-align: center;
+    }
+    button { background: #444; color: white; 
+      padding: 10px 15px; border: none; 
+      border-radius: 8px; margin: 5px; font-size: 
+      16px;
+    }
+    button:disabled { opacity: 0.4;
+    }
+    .chat { background: #222; border-radius: 10px; 
+      padding: 10px;
+    }
+    .chatLog { height: 200px; overflow-y: auto; 
+      background: #000; padding: 10px; 
+      border-radius: 6px; margin-bottom: 10px; 
+      font-size: 14px;
+    }
+    .msg.you { color: #4af; } .msg.them { color: 
+    #fa4; }
+    .msg.sys { color: #aaa; font-style: italic; } 
+    .chatInput {
+      display: flex; gap: 10px;
+    }
+    input { flex: 1; padding: 8px; border-radius: 
+      6px; border: none; background: #333; color: 
+      white;
+    }
+  </style> </head> <body> <main class="container"> 
+    <header>
+      <h1>Mini Omegle</h1> <div id="status" 
+      class="status">Listo — Presiona 
+      Conectar</div>
+    </header> <section class="video-row"> <div 
+      class="video-card">
+        <label>Tu cámara</label> <video 
+        id="localVideo" autoplay muted 
+        playsinline></video>
+      </div> <div class="video-card"> 
+        <label>Extraño</label> <video 
+        id="remoteVideo" autoplay 
+        playsinline></video>
+      </div> </section> <section class="controls"> 
+      <button id="btnConnect">Conectar</button> 
+      <button id="btnNext" disabled>Next</button> 
+      <button id="btnLeave" disabled>Salir</button>
+    </section> <section class="chat"> <div 
+      id="chatLog" class="chatLog"></div> <div 
+      class="chatInput">
+        <input id="textInput" type="text" 
+        placeholder="Escribe..." /> <button 
+        id="sendBtn">Enviar</button>
+      </div> </section> <footer> <small>Servidor 
+      señalización: <span 
+      id="wsUrl">ws://localhost:3001</span></small>
+    </footer> </main> <script> /* 
+==============================
+      CONFIG ============================== */ 
+const WS_URL =
+  (location.hostname === "localhost" || 
+  location.hostname === "127.0.0.1")
+    ? "ws://localhost:3001"
+    : "ws://" + location.hostname + ":3001";
+document.getElementById("wsUrl").innerText = 
+WS_URL; let ws; let pc; let dataChannel; let 
+localStream; const pcConfig = { iceServers: [] }; 
+const localVideo = 
+document.getElementById("localVideo"); const 
+remoteVideo = 
+document.getElementById("remoteVideo"); const 
+chatLog = document.getElementById("chatLog"); const 
+textInput = document.getElementById("textInput"); 
+function logChat(msg, type = "sys") {
+  const div = document.createElement("div"); 
+  div.className = "msg " + type; div.innerText = 
+  msg; chatLog.appendChild(div); chatLog.scrollTop 
+  = chatLog.scrollHeight;
+}
+function status(msg) { 
+  document.getElementById("status").innerText = 
+  msg;
+}
+/* ============================== LOCAL CAMERA 
+============================== */ async function 
+initCamera() {
+  localStream = await 
+  navigator.mediaDevices.getUserMedia({
+    video: true, audio: true,
+  });
+  localVideo.srcObject = localStream;
+}
+/* ============================== START WEBSOCKET 
+============================== */ function 
+connectWS() {
+  ws = new WebSocket(WS_URL); ws.onopen = () => { 
+    status("Conectando con alguien..."); 
+    ws.send(JSON.stringify({ type: "find" }));
+  };
+  ws.onmessage = async (msg) => { const data = 
+    JSON.parse(msg.data); if (data.type === 
+    "status" && data.status === "paired") {
+      status("¡Pareja encontrada!"); 
+      startPeer(true);
+    }
+    if (data.type === "offer") { await 
+      handleOffer(data.offer);
+    }
+    if (data.type === "answer") { await 
+      pc.setRemoteDescription(data.answer);
+    }
+    if (data.type === "candidate") { if (pc) 
+      pc.addIceCandidate(data.candidate).catch(() 
+      => {});
+    }
+    if (data.type === "partner_left") { status("La 
+      otra persona salió"); cleanupPeer();
+    }
+    if (data.type === "message") {
+ 
